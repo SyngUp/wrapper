@@ -44,6 +44,25 @@ Build outputs:
 - Interactive prompt when a TTY is available.
 - With `--code-from-file`, the code is read from `data/2fa.txt`.
 
+Keeping the password off the command line: `--login user:pass` is visible to
+every user of the host (`ps`, `/proc/<pid>/cmdline`) for as long as the login
+runs, which includes the wait for the 2FA code. `lite` can read all of its
+arguments from a file instead, one per line, named in `LITE_ARGS_FILE` (a
+path inside `rootfs`; the launchers pass the environment through). A named
+pipe keeps the password off the disk too; `entrypoint.sh` does this:
+
+```bash
+mkdir -p rootfs/etc
+mkfifo -m 600 rootfs/etc/.login-args
+printf '%s\n' --login "$USERNAME:$PASSWORD" --code-from-file --base-dir /data > rootfs/etc/.login-args &
+LITE_ARGS_FILE=/etc/.login-args ./wrapper-lite-rootless --base-dir /data
+rm -f rootfs/etc/.login-args
+```
+
+When `LITE_ARGS_FILE` is set, `lite` ignores its own command line; the
+launcher still reads `--base-dir` from it. Each line is trimmed of spaces and
+tabs at both ends, so a password ending in one cannot be passed this way.
+
 ## Run with QEMU (recommended)
 
 `wrapper-lite-qemu` is the recommended launcher. It boots the prebuilt guest
