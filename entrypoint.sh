@@ -25,13 +25,21 @@ if [ ! -f "$TOKEN_DB_PATH" ]; then
     exit 1
   fi
   echo "Running login (place 2FA code into mounted data/2fa.txt if required)..."
-  ./wrapper-lite-rootless \
-    --login "${USERNAME}:${PASSWORD}" \
-    --code-from-file \
-    --base-dir /data \
-    --host 0.0.0.0 \
-    --port 12340 \
-    "$@"
+  # Hand the arguments to lite through a named pipe (LITE_ARGS_FILE, one per
+  # line) rather than its command line, which every user of the host can
+  # read (ps, /proc/<pid>/cmdline) while the login waits for its 2FA code.
+  # printf is a shell builtin, so the password is in no command line either.
+  ARGS_PIPE=/app/rootfs/etc/.login-args
+  rm -f "$ARGS_PIPE"
+  mkfifo -m 600 "$ARGS_PIPE"
+  printf '%s\n' --login "${USERNAME}:${PASSWORD}" --code-from-file \
+    --base-dir /data --host 0.0.0.0 --port 12340 "$@" > "$ARGS_PIPE" &
+  WRITER=$!
+  STATUS=0
+  LITE_ARGS_FILE=/etc/.login-args ./wrapper-lite-rootless --base-dir /data || STATUS=$?
+  kill "$WRITER" 2>/dev/null || true
+  rm -f "$ARGS_PIPE"
+  [ "$STATUS" -eq 0 ] || exit "$STATUS"
 fi
 
 exec ./wrapper-lite-rootless \
